@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace AdminOrderCreation\Tests\Unit;
 
 use AdminOrderCreation\Controller\OrderController;
+use AdminOrderCreation\Model\Order;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Form\Form;
 
 /**
  * The controller was written for the Thelia 2 back-office controller, which had a getDispatcher() the Thelia 3 one does
@@ -27,5 +29,26 @@ final class OrderControllerTest extends TestCase
         ));
 
         self::assertSame([], $missing, 'methods called on $this that the controller and its parents do not have');
+    }
+
+    #[Test]
+    public function theTaxOfTheShippingIsTheDifferenceBetweenTheTaxedAndTheUntaxedPrice(): void
+    {
+        $fields = ['shipping_price' => '10.00', 'shipping_price_with_tax' => '12.00'];
+        $form = $this->createStub(Form::class);
+        $form->method('get')->willReturnCallback(function (string $name) use ($fields): Form {
+            $field = $this->createStub(Form::class);
+            $field->method('getData')->willReturn($fields[$name]);
+
+            return $field;
+        });
+
+        $order = new Order();
+        $controller = (new \ReflectionClass(OrderController::class))->newInstanceWithoutConstructor();
+        (new \ReflectionMethod($controller, 'performShipping'))->invoke($controller, $order, $form);
+
+        self::assertSame(12.0, (float) $order->getPostage());
+        self::assertSame(2.0, (float) $order->getPostageTax());
+        self::assertSame(10.0, (float) $order->getUntaxedPostage());
     }
 }

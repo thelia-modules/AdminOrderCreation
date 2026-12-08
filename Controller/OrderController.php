@@ -755,7 +755,7 @@ class OrderController extends BaseAdminController
 
     protected function performShipping(Order $order, Form $form)
     {
-        $price = (float) $form->get('shipping_price_with_tax')->getData();
+        $price = (float) $form->get('shipping_price')->getData();
 
         $priceWithTax = (float) $form->get('shipping_price_with_tax')->getData();
 
