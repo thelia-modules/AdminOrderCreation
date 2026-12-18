@@ -145,11 +145,24 @@
         var refreshTimer = null;
         var priceController = null;       // AbortController for product price calc
         var shippingController = null;    // AbortController for shipping price calc
+        var pendingConversions = 0;       // price conversions whose result is not written in the form yet
+        var afterConversions = null;      // the creation of the order, when it waits for them
 
         function abort(controller) {
             if (controller) {
                 try { controller.abort(); } catch (e) { /* noop */ }
             }
+        }
+
+        // Adds parameters to an address read from the markup. path() already gives it a query
+        // string for every parameter the route has no placeholder for (the "action" of the price
+        // conversion): a second "?" would send the first parameter inside the last one.
+        function withQuery(address, parameters) {
+            var url = new URL(address, window.location.href);
+            Object.keys(parameters).forEach(function (name) {
+                url.searchParams.set(name, parameters[name]);
+            });
+            return url.toString();
         }
 
         /****** Loader / error state ******/
@@ -275,13 +288,42 @@
             loadAjax(buildBody(form, { 'admin-order-creation-create[action]': 'refresh' }));
         }
 
-        function refreshWithTimer(form) {
+        function cancelRefresh() {
             if (refreshTimer !== null) {
                 clearTimeout(refreshTimer);
+                refreshTimer = null;
             }
+        }
+
+        function refreshWithTimer(form) {
+            cancelRefresh();
             refreshTimer = setTimeout(function () {
+                refreshTimer = null;
                 refreshAction(form);
             }, 700);
+        }
+
+        // Runs the callback once every price conversion has written its result in the form.
+        function whenConversionsDone(callback) {
+            if (pendingConversions === 0) {
+                callback();
+                return;
+            }
+            afterConversions = callback;
+        }
+
+        function conversionSettled(failed) {
+            pendingConversions = Math.max(0, pendingConversions - 1);
+            if (failed) {
+                // The error replaces the form: nothing is created from it.
+                afterConversions = null;
+                return;
+            }
+            if (pendingConversions === 0 && afterConversions !== null) {
+                var callback = afterConversions;
+                afterConversions = null;
+                callback();
+            }
         }
 
         /****** Vanilla autocomplete replacing select2 AJAX selects ******/
@@ -381,12 +423,12 @@
                 searchController = new AbortController();
                 var controller = searchController;
 
-                var query = new URLSearchParams({ q: term });
+                var query = { q: term };
                 if (wrapper.dataset.customerId) {
-                    query.append('customerId', wrapper.dataset.customerId);
+                    query.customerId = wrapper.dataset.customerId;
                 }
 
-                fetch(url + '?' + query.toString(), {
+                fetch(withQuery(url, query), {
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                     signal: controller.signal
                 }).then(function (response) {
@@ -513,6 +555,12 @@
 
         /****** Price calculation (GET data-url -> { result }) ******/
         function calculatePrice(field, controllerRef, taxRuleId, onResult) {
+            if (!taxRuleId) {
+                return;
+            }
+
+            // Counted before the previous conversion is aborted, so that it never looks like the last one.
+            pendingConversions++;
             abort(controllerRef.current);
             controllerRef.current = new AbortController();
             var controller = controllerRef.current;
@@ -522,13 +570,11 @@
                 value = 0;
             }
 
-            var query = new URLSearchParams({
+            fetch(withQuery(field.dataset.url, {
                 price: value,
                 tax_rule: taxRuleId,
                 tax_rule_id: taxRuleId
-            });
-
-            fetch(field.dataset.url + '?' + query.toString(), {
+            }), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 signal: controller.signal
             }).then(function (response) {
@@ -543,10 +589,13 @@
                 return response.json();
             }).then(function (data) {
                 onResult(data.result);
+                conversionSettled(false);
             }).catch(function (error) {
                 if (error.name === 'AbortError') {
+                    conversionSettled(false);
                     return;
                 }
+                conversionSettled(true);
                 displayError(error.statusText, error.responseText);
             });
         }
@@ -572,7 +621,14 @@
             // Submit -> create.
             form.addEventListener('submit', function (event) {
                 event.preventDefault();
-                loadAjax(buildBody(form, { 'admin-order-creation-create[action]': 'create' }));
+                // The server reads the price without taxes only. A price with taxes typed just before
+                // Enter, or before the click on the button, is still being converted: the order waits
+                // for the result, and the refresh the conversion scheduled is dropped, or it would put
+                // the form back over the confirmation of the order.
+                whenConversionsDone(function () {
+                    cancelRefresh();
+                    loadAjax(buildBody(form, { 'admin-order-creation-create[action]': 'create' }));
+                });
             });
 
             // Plain selects that trigger a refresh on change (status, addresses,

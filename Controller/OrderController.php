@@ -1081,7 +1081,7 @@ class OrderController extends BaseAdminController
     {
         $country = $this->getCountry($form);
 
-        $productIds = $form->get('product_id')->getData();
+        $productIds = $this->pickedProductIds($form);
         $quantities = $form->get('product_quantity')->getData();
         $productSaleElementIds = $form->get('product_sale_element_id')->getData();
         $productPriceWithoutTax = $form->get('product_price_without_tax')->getData();
@@ -1095,6 +1095,10 @@ class OrderController extends BaseAdminController
             }
 
             $product = ProductQuery::create()->findOneById($id);
+
+            if (null === $product) {
+                continue;
+            }
 
             /** @var ProductI18n $productI18n */
             $productI18n = I18n::forceI18nRetrieving(
@@ -1212,6 +1216,20 @@ class OrderController extends BaseAdminController
         }
 
         return $this;
+    }
+
+    /**
+     * A line added to the window is posted with an empty product until one is picked: it is not part of the order.
+     * The keys are kept, quantities, prices and combinations are read by the key of the line.
+     *
+     * @return array<int|string, mixed>
+     */
+    protected function pickedProductIds(Form $form): array
+    {
+        return array_filter(
+            (array) $form->get('product_id')->getData(),
+            static fn ($id): bool => (int) $id > 0,
+        );
     }
 
     protected function getCurrency(Form $form)
