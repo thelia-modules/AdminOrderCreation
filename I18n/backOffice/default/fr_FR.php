@@ -7,6 +7,7 @@ return array(
     'Address complement :' => 'Complément d\'adresse :',
     'An error has occurred !!!' => 'Une erreur est survenue',
     'Cancel' => 'Annuler',
+    'Choose a payment module' => 'Choisissez un module de paiement',
     'City :' => 'Ville :',
     'Close' => 'Fermer',
     'Company :' => 'Société :',

@@ -753,6 +753,12 @@ class OrderController extends BaseAdminController
 
         $order->setPaymentModuleId($paymentModuleId);
 
+        if ($paymentModuleId <= 0 && 'create' === $form->get('action')->getData()) {
+            $form->addError(
+                new FormError('Please select a payment module')
+            );
+        }
+
         return $this;
     }
 
