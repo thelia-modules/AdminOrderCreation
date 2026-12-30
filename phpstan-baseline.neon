@@ -5,7 +5,7 @@ parameters:
     ignoreErrors:
         -
             message: '#^Call to static method (create|findNextCreditNoteUsedStatus)\(\) on an unknown class CreditNote\\Model\\(CreditNoteQuery|CreditNoteStatusQuery|CreditNoteTypeQuery)\.$#'
-            count: 5
+            count: 6
             path: Controller/OrderController.php
         -
             message: '#^Instantiated class CreditNote\\Model\\(OrderCreditNote|CreditNoteAddress|CreditNoteDetail|CreditNote) not found\.$#'
@@ -15,3 +15,7 @@ parameters:
             message: '#^Call to static method create\(\) on an unknown class CreditNote\\Model\\CreditNoteQuery\.$#'
             count: 1
             path: Hook/Back/OrderEditHook.php
+        # Thelia 3.5 class, absent from an older core: the service then receives null (see Service/CustomerPortfolio.php).
+        -
+            message: '#Thelia\\Domain\\Sales\\Service\\PortfolioResolver#'
+            path: Service/CustomerPortfolio.php

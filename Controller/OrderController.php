@@ -10,6 +10,7 @@ namespace AdminOrderCreation\Controller;
 
 use AdminOrderCreation\AdminOrderCreation;
 use AdminOrderCreation\Form\OrderCreateForm;
+use AdminOrderCreation\Service\CustomerPortfolio;
 use AdminOrderCreation\Util\Calc;
 use AdminOrderCreation\Util\OrderStatusUpdater;
 use AdminOrderCreation\Util\CriteriaSearchTrait;
@@ -30,6 +31,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Thelia\Controller\Admin\BaseAdminController;
 use Thelia\Core\HttpFoundation\Request;
 use Thelia\Core\Security\AccessManager;
@@ -44,6 +46,7 @@ use Thelia\Model\CurrencyQuery;
 use Thelia\Model\Customer;
 use Thelia\Model\CustomerQuery;
 use Thelia\Model\CustomerTitleQuery;
+use Thelia\Model\Map\CustomerTableMap;
 use Thelia\Model\ModuleQuery;
 use Thelia\Model\Map\AddressTableMap;
 use Thelia\Model\Map\OrderTableMap;
@@ -73,6 +76,10 @@ use Twig\Environment;
 class OrderController extends BaseAdminController
 {
     use CriteriaSearchTrait;
+
+    public function __construct(private readonly CustomerPortfolio $portfolio)
+    {
+    }
 
     #[Route('/modal/create', name: '_create', methods: 'POST')]
     public function ajaxModalCreateAction(
@@ -109,6 +116,8 @@ class OrderController extends BaseAdminController
         $form = $this->createForm(OrderCreateForm::getName(), FormType::class, [], ['csrf_protection' => false]);
 
         $formValidate = $this->validateForm($form, 'post');
+
+        $this->assertWithinPortfolio($formValidate);
 
         $this->performOrder($order, $formValidate, $requestStack, $loopExecutor);
 
@@ -254,6 +263,8 @@ class OrderController extends BaseAdminController
             ->innerJoinAddress()
             ->groupById()
             ->limit(20);
+
+        $this->portfolio->restrict($customerQuery, CustomerTableMap::COL_ID);
 
         $request = $requestStack->getCurrentRequest();
 
@@ -825,6 +836,31 @@ class OrderController extends BaseAdminController
         }
 
         return $this;
+    }
+
+    /**
+     * The window only proposes customers of the portfolio, but the ids it posts are checked again: the customer,
+     * the owners of the picked addresses and of the credit note. One out of reach answers as a missing one.
+     */
+    protected function assertWithinPortfolio(Form $form): void
+    {
+        $customerIds = [$form->get('customer_id')->getData()];
+
+        foreach (['invoice_address_id', 'delivery_address_id'] as $field) {
+            if ($addressId = (int) $form->get($field)->getData()) {
+                $customerIds[] = AddressQuery::create()->findPk($addressId)?->getCustomerId();
+            }
+        }
+
+        if ($this->hasCreditNoteModule() && $creditNoteId = (int) $form->get('credit_note_id')->getData()) {
+            $customerIds[] = CreditNoteQuery::create()->findPk($creditNoteId)?->getCustomerId();
+        }
+
+        foreach ($customerIds as $customerId) {
+            if (null !== $customerId && !$this->portfolio->reaches((int) $customerId)) {
+                throw new NotFoundHttpException('Customer not found');
+            }
+        }
     }
 
     protected function performCustomer(Order $order, Form $form)
