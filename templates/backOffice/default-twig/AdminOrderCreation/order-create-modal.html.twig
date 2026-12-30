@@ -78,7 +78,8 @@
         <div class="col-md-6">
             <div class="mb-3">
                 <label class="form-label">{{ 'Payment module :'|trans({}, 'adminordercreation.bo.default') }}</label>
-                <select class="form-control js-select-payment-module" name="admin-order-creation-create[payment_module_id]" data-placeholder="{{ 'Search...'|trans({}, 'adminordercreation.bo.default') }}">
+                <select class="form-control js-select-payment-module" name="admin-order-creation-create[payment_module_id]" data-placeholder="{{ 'Search...'|trans({}, 'adminordercreation.bo.default') }}" required>
+                    <option value="">{{ 'Choose a payment module'|trans({}, 'adminordercreation.bo.default') }}</option>
                     {% for module in paymentModules %}
                         <option value="{{ module.id }}" {% if module.selected %}selected{% endif %}>{{ module.title }}</option>
                     {% endfor %}

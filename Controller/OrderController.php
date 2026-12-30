@@ -53,6 +53,7 @@ use Thelia\Model\Map\OrderTableMap;
 use Thelia\Model\Map\ProductI18nTableMap;
 use AdminOrderCreation\Model\Order;
 use Symfony\Component\Form\Form;
+use Thelia\Model\Lang;
 use Thelia\Model\OrderAddress;
 use Thelia\Model\OrderProduct;
 use Thelia\Model\OrderProductAttributeCombination;
@@ -366,7 +367,7 @@ class OrderController extends BaseAdminController
      */
     protected function buildModalContext(Order $order, Form $form, Request $request, array $errorMessages)
     {
-        $locale = $order->getLang()->getLocale();
+        $locale = $this->getLang()->getLocale();
         $moneyFormat = MoneyFormat::getInstance($request);
         $customer = $order->getCustomer();
 
@@ -392,7 +393,7 @@ class OrderController extends BaseAdminController
             }
             $countries[] = [
                 'id' => $country->getId(),
-                'title' => $country->getTitle(),
+                'title' => $this->translatedText($country, 'getTitle', $locale),
             ];
         }
         $selectedCountryId = ((int) $form->get('country_id')->getData()) ?: $defaultCountryId;
@@ -407,7 +408,7 @@ class OrderController extends BaseAdminController
             }
             $statuses[] = [
                 'id' => $status->getId(),
-                'label' => $status->setLocale($locale)->getTitle() ?: $status->getCode(),
+                'label' => $this->translatedText($status, 'getTitle', $locale) ?: $status->getCode(),
                 'color' => $status->getColor(),
                 'selected' => $status->getId() === (int) $order->getStatusId(),
             ];
@@ -433,7 +434,7 @@ class OrderController extends BaseAdminController
         foreach (CustomerTitleQuery::create()->orderByPosition()->find() as $title) {
             $titles[] = [
                 'id' => $title->getId(),
-                'long' => $title->setLocale($locale)->getLong(),
+                'long' => $this->translatedText($title, 'getLong', $locale),
             ];
         }
 
@@ -442,7 +443,7 @@ class OrderController extends BaseAdminController
         foreach (TaxRuleQuery::create()->find() as $taxRule) {
             $taxRules[] = [
                 'id' => $taxRule->getId(),
-                'title' => (string) $taxRule->setLocale($locale)->getTitle(),
+                'title' => $this->translatedText($taxRule, 'getTitle', $locale),
             ];
         }
         usort($taxRules, static function (array $a, array $b) {
@@ -510,7 +511,7 @@ class OrderController extends BaseAdminController
         foreach (ModuleQuery::create()->filterByType($type)->filterByActivate(1)->orderByPosition()->find() as $module) {
             $options[] = [
                 'id' => $module->getId(),
-                'title' => $module->setLocale($locale)->getTitle() ?: $module->getCode(),
+                'title' => $this->translatedText($module, 'getTitle', $locale) ?: $module->getCode(),
                 'selected' => $module->getId() === $selectedId,
             ];
         }
@@ -600,7 +601,7 @@ class OrderController extends BaseAdminController
             foreach (CreditNoteStatusQuery::create()->filterByInvoiced(true)->orderByPosition()->find() as $creditNoteStatus) {
                 $context['creditNoteStatuses'][] = [
                     'id' => $creditNoteStatus->getId(),
-                    'label' => $creditNoteStatus->setLocale($locale)->getTitle() ?: $creditNoteStatus->getCode(),
+                    'label' => $this->translatedText($creditNoteStatus, 'getTitle', $locale) ?: $creditNoteStatus->getCode(),
                     'color' => $creditNoteStatus->getColor(),
                     'selected' => $creditNoteStatus->getId() === $selectedStatusId,
                 ];
@@ -612,7 +613,7 @@ class OrderController extends BaseAdminController
             foreach (CreditNoteTypeQuery::create()->orderByPosition()->find() as $creditNoteType) {
                 $context['creditNoteTypes'][] = [
                     'id' => $creditNoteType->getId(),
-                    'label' => $creditNoteType->setLocale($locale)->getTitle() ?: $creditNoteType->getCode(),
+                    'label' => $this->translatedText($creditNoteType, 'getTitle', $locale) ?: $creditNoteType->getCode(),
                     'color' => $creditNoteType->getColor(),
                     'selected' => $creditNoteType->getId() === $selectedTypeId,
                 ];
@@ -655,7 +656,7 @@ class OrderController extends BaseAdminController
 
         $line['productId'] = $product->getId();
         $line['productRef'] = $product->getRef();
-        $line['productTitle'] = (string) $product->setLocale($locale)->getTitle();
+        $line['productTitle'] = $this->translatedText($product, 'getTitle', $locale);
         $line['taxRuleId'] = $product->getTaxRuleId();
 
         $firstPseId = null;
@@ -674,9 +675,9 @@ class OrderController extends BaseAdminController
 
             $labels = [];
             foreach ($productSaleElement->getAttributeCombinations() as $attributeCombination) {
-                $labels[] = $attributeCombination->getAttribute()->setLocale($locale)->getTitle()
+                $labels[] = $this->translatedText($attributeCombination->getAttribute(), 'getTitle', $locale)
                     . ' : '
-                    . $attributeCombination->getAttributeAv()->setLocale($locale)->getTitle();
+                    . $this->translatedText($attributeCombination->getAttributeAv(), 'getTitle', $locale);
             }
 
             if (count($labels)) {
@@ -751,6 +752,12 @@ class OrderController extends BaseAdminController
         $paymentModuleId = (int) $form->get('payment_module_id')->getData();
 
         $order->setPaymentModuleId($paymentModuleId);
+
+        if ($paymentModuleId <= 0 && 'create' === $form->get('action')->getData()) {
+            $form->addError(
+                new FormError($this->getTranslator()->trans('Please select a payment module', [], AdminOrderCreation::DOMAIN_NAME))
+            );
+        }
 
         return $this;
     }
@@ -866,14 +873,19 @@ class OrderController extends BaseAdminController
     protected function performCustomer(Order $order, Form $form)
     {
         if (null !== $customerId = $form->get('customer_id')->getData()) {
-            $order->setCustomer(
-                CustomerQuery::create()->findOneById((int) $customerId)
-            );
+            $customer = CustomerQuery::create()->findOneById((int) $customerId);
+
+            $order->setCustomer($customer);
+
+            // The titles of the order lines, the e-mails and the PDF follow the language of the order.
+            if (null !== $customer) {
+                $order->setLang($customer->getCustomerLang());
+            }
         }
 
         if (null === $customerId && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a customer')
+                new FormError($this->getTranslator()->trans('Please select a customer', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
@@ -906,7 +918,7 @@ class OrderController extends BaseAdminController
 
             if (null === $creditNote) {
                 $form->addError(
-                    new FormError('Please select a valid credit note')
+                    new FormError($this->getTranslator()->trans('Please select a valid credit note', [], AdminOrderCreation::DOMAIN_NAME))
                 );
             }
 
@@ -935,7 +947,7 @@ class OrderController extends BaseAdminController
                 $invoiceAddress->save();
 
                 $crediNoteDetail = (new CreditNoteDetail())
-                    ->setTitle('Remboursement différence')
+                    ->setTitle($this->getTranslator()->trans('Refund of the difference', [], AdminOrderCreation::DOMAIN_NAME, $order->getLang()->getLocale()))
                     ->setTaxRuleId(null)
                     ->setPriceWithTax(-($order->getTotalAmountWithTax() - $creditNote->getTotalPriceWithTax()))
                     ->setPrice(-($order->getTotalAmountWithTax() - $creditNote->getTotalPriceWithTax()))
@@ -1020,10 +1032,12 @@ class OrderController extends BaseAdminController
             ;
         }
 
-        if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
+        if ('create' === $action && !$this->isCompleteAddress($orderAddress)) {
             $form->addError(
-                new FormError('Please select a invoice address')
+                new FormError($this->getTranslator()->trans('Please select a invoice address', [], AdminOrderCreation::DOMAIN_NAME))
             );
+
+            return $this;
         }
 
         if ($action === 'create') {
@@ -1033,6 +1047,19 @@ class OrderController extends BaseAdminController
         }
 
         return $this;
+    }
+
+    /**
+     * Whether the address has what an order needs. A field left empty in the window is null, the table refuses it.
+     */
+    private function isCompleteAddress(OrderAddress $address): bool
+    {
+        return !empty($address->getLastname())
+            && null !== $address->getFirstname()
+            && null !== $address->getAddress1()
+            && null !== $address->getZipcode()
+            && null !== $address->getCity()
+            && null !== $address->getCountryId();
     }
 
     protected function performDeliveryAddress(Order $order, Form $form)
@@ -1088,10 +1115,12 @@ class OrderController extends BaseAdminController
             ;
         }
 
-        if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
+        if ('create' === $action && !$this->isCompleteAddress($orderAddress)) {
             $form->addError(
-                new FormError('Please select a delivery address')
+                new FormError($this->getTranslator()->trans('Please select a delivery address', [], AdminOrderCreation::DOMAIN_NAME))
             );
+
+            return $this;
         }
 
         if ($action === 'create') {
@@ -1105,7 +1134,17 @@ class OrderController extends BaseAdminController
 
     protected function getLang()
     {
-        return $this->getSession()->getAdminEditionLang();
+        return $this->getSession()->getAdminLang();
+    }
+
+    /**
+     * A text of the window: in the language of the interface, else in the default language of the shop, a catalog
+     * being seldom written in every language the back office speaks.
+     */
+    private function translatedText(ActiveRecordInterface $model, string $getter, string $locale): string
+    {
+        return (string) ($model->setLocale($locale)->$getter()
+            ?: $model->setLocale(Lang::getDefaultLanguage()->getLocale())->$getter());
     }
 
     protected function performProducts(
@@ -1215,14 +1254,14 @@ class OrderController extends BaseAdminController
             foreach ($productSaleElement->getAttributeCombinations() as $attributeCombination) {
                 /** @var \Thelia\Model\Attribute $attribute */
                 $attribute = I18n::forceI18nRetrieving(
-                    $requestStack->getCurrentRequest()->getSession()->getLang()->getLocale(),
+                    $order->getLang()->getLocale(),
                     'Attribute',
                     $attributeCombination->getAttributeId()
                 );
 
                 /** @var \Thelia\Model\AttributeAv $attributeAv */
                 $attributeAv = I18n::forceI18nRetrieving(
-                    $requestStack->getCurrentRequest()->getSession()->getLang()->getLocale(),
+                    $order->getLang()->getLocale(),
                     'AttributeAv',
                     $attributeCombination->getAttributeAvId()
                 );
@@ -1247,7 +1286,7 @@ class OrderController extends BaseAdminController
 
         if (!count($order->getOrderProducts()) && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a product')
+                new FormError($this->getTranslator()->trans('Please select a product', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 

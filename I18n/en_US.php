@@ -1,4 +1,5 @@
 <?php
 return array(
-    // 'an english string' => 'The displayed english string',
+    'Refund of the difference' => 'Refund of the difference',
+    'Please select a invoice address' => 'Please select an invoice address',
 );
