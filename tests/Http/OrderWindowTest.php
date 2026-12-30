@@ -16,6 +16,7 @@ use Thelia\Model\Lang;
 use Thelia\Model\LangQuery;
 use Thelia\Model\ModuleQuery;
 use Thelia\Model\Order;
+use Thelia\Model\OrderAddressQuery;
 use Thelia\Model\OrderProduct;
 use Thelia\Model\OrderQuery;
 use Thelia\Model\OrderStatusQuery;
@@ -132,6 +133,61 @@ final class OrderWindowTest extends WebIntegrationTestCase
 
         self::assertStringContainsString('Please select a payment module', $window->filter('.alert-danger')->text());
         self::assertSame(0, OrderQuery::create()->filterByCustomerId($customer->getId())->count());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function incompleteAddresses(): iterable
+    {
+        yield 'nothing typed' => [[]];
+        yield 'the last name only' => [['lastname' => 'Doe']];
+        yield 'no city' => [['firstname' => 'Jane', 'lastname' => 'Doe', 'address1' => '1 Main Street', 'zipcode' => '63000']];
+    }
+
+    /**
+     * @param array<string, string> $typed
+     */
+    #[DataProvider('incompleteAddresses')]
+    public function testAnOrderWithoutCompleteAddressIsRefusedWithAMessage(array $typed): void
+    {
+        $customer = $this->customer('en_US');
+        $addresses = OrderAddressQuery::create()->count();
+        $fields = ['invoice_address_id' => '', 'delivery_address_id' => ''] + $this->fields($customer, $this->product());
+
+        foreach (['invoice_address', 'delivery_address'] as $address) {
+            $fields += [$address.'_title' => $customer->getTitleId(), $address.'_country_id' => $this->country()->getId()];
+            foreach (['firstname', 'lastname', 'address1', 'zipcode', 'city'] as $field) {
+                $fields[$address.'_'.$field] = $typed[$field] ?? '';
+            }
+        }
+
+        $errors = $this->create($fields)->filter('.alert-danger')->text();
+
+        self::assertStringContainsString('Please select an invoice address', $errors);
+        self::assertStringContainsString('Please select a delivery address', $errors);
+        self::assertSame(0, OrderQuery::create()->filterByCustomerId($customer->getId())->count());
+        self::assertSame($addresses, OrderAddressQuery::create()->count(), 'no address is left behind');
+    }
+
+    public function testAnAddressTypedInTheWindowIsUsed(): void
+    {
+        $customer = $this->customer('en_US');
+        $fields = ['invoice_address_id' => ''] + $this->fields($customer, $this->product()) + [
+            'invoice_address_title' => $customer->getTitleId(),
+            'invoice_address_firstname' => 'Jane',
+            'invoice_address_lastname' => 'Typed',
+            'invoice_address_address1' => '1 Main Street',
+            'invoice_address_zipcode' => '63000',
+            'invoice_address_city' => 'Clermont-Ferrand',
+            'invoice_address_country_id' => $this->country()->getId(),
+        ];
+
+        $this->create($fields);
+
+        $order = OrderQuery::create()->findOneByCustomerId($customer->getId());
+        self::assertInstanceOf(Order::class, $order);
+        self::assertSame('Typed', OrderAddressQuery::create()->findPk($order->getInvoiceOrderAddressId())?->getLastname());
     }
 
     public function testTheErrorsAreInTheLanguageOfTheInterface(): void

@@ -1032,10 +1032,12 @@ class OrderController extends BaseAdminController
             ;
         }
 
-        if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
+        if ('create' === $action && !$this->isCompleteAddress($orderAddress)) {
             $form->addError(
                 new FormError($this->getTranslator()->trans('Please select a invoice address', [], AdminOrderCreation::DOMAIN_NAME))
             );
+
+            return $this;
         }
 
         if ($action === 'create') {
@@ -1045,6 +1047,19 @@ class OrderController extends BaseAdminController
         }
 
         return $this;
+    }
+
+    /**
+     * Whether the address has what an order needs. A field left empty in the window is null, the table refuses it.
+     */
+    private function isCompleteAddress(OrderAddress $address): bool
+    {
+        return !empty($address->getLastname())
+            && null !== $address->getFirstname()
+            && null !== $address->getAddress1()
+            && null !== $address->getZipcode()
+            && null !== $address->getCity()
+            && null !== $address->getCountryId();
     }
 
     protected function performDeliveryAddress(Order $order, Form $form)
@@ -1100,10 +1115,12 @@ class OrderController extends BaseAdminController
             ;
         }
 
-        if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
+        if ('create' === $action && !$this->isCompleteAddress($orderAddress)) {
             $form->addError(
                 new FormError($this->getTranslator()->trans('Please select a delivery address', [], AdminOrderCreation::DOMAIN_NAME))
             );
+
+            return $this;
         }
 
         if ($action === 'create') {
