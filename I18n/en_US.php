@@ -1,4 +1,4 @@
 <?php
 return array(
-    // 'an english string' => 'The displayed english string',
+    'Please select a invoice address' => 'Please select an invoice address',
 );

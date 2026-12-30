@@ -755,7 +755,7 @@ class OrderController extends BaseAdminController
 
         if ($paymentModuleId <= 0 && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a payment module')
+                new FormError($this->getTranslator()->trans('Please select a payment module', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
@@ -885,7 +885,7 @@ class OrderController extends BaseAdminController
 
         if (null === $customerId && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a customer')
+                new FormError($this->getTranslator()->trans('Please select a customer', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
@@ -918,7 +918,7 @@ class OrderController extends BaseAdminController
 
             if (null === $creditNote) {
                 $form->addError(
-                    new FormError('Please select a valid credit note')
+                    new FormError($this->getTranslator()->trans('Please select a valid credit note', [], AdminOrderCreation::DOMAIN_NAME))
                 );
             }
 
@@ -1034,7 +1034,7 @@ class OrderController extends BaseAdminController
 
         if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a invoice address')
+                new FormError($this->getTranslator()->trans('Please select a invoice address', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
@@ -1102,7 +1102,7 @@ class OrderController extends BaseAdminController
 
         if (empty($orderAddress->getLastname()) && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a delivery address')
+                new FormError($this->getTranslator()->trans('Please select a delivery address', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
@@ -1269,7 +1269,7 @@ class OrderController extends BaseAdminController
 
         if (!count($order->getOrderProducts()) && 'create' === $form->get('action')->getData()) {
             $form->addError(
-                new FormError('Please select a product')
+                new FormError($this->getTranslator()->trans('Please select a product', [], AdminOrderCreation::DOMAIN_NAME))
             );
         }
 
