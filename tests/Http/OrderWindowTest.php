@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace AdminOrderCreation\Tests\Http;
 
+use CreditNote\Model\CreditNote;
+use CreditNote\Model\CreditNoteAddress;
+use CreditNote\Model\CreditNoteQuery;
+use CreditNote\Model\CreditNoteStatusQuery;
+use CreditNote\Model\CreditNoteTypeQuery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -133,6 +138,52 @@ final class OrderWindowTest extends WebIntegrationTestCase
 
         self::assertStringContainsString('Please select a payment module', $window->filter('.alert-danger')->text());
         self::assertSame(0, OrderQuery::create()->filterByCustomerId($customer->getId())->count());
+    }
+
+    #[DataProvider('languages')]
+    public function testTheRefundOfTheDifferenceIsInTheLanguageOfTheCustomer(string $customerLocale, string $editionLocale): void
+    {
+        if (!class_exists(CreditNote::class) || !ModuleQuery::create()->findOneByCode('CreditNote')?->getActivate()) {
+            self::markTestSkipped('The CreditNote module is not installed.');
+        }
+
+        $this->editTheCatalogIn($editionLocale);
+        $customer = $this->customer($customerLocale);
+        $address = $customer->getAddresses()->getFirst();
+        $status = CreditNoteStatusQuery::create()->filterByInvoiced(true)->filterByUsed(false)->findOne();
+        $type = CreditNoteTypeQuery::create()->findOne();
+
+        // The order is worth 242: 58 are left on a credit note of 300.
+        $creditNote = (new CreditNote())
+            ->setCreditNoteAddress((new CreditNoteAddress())
+                ->setCustomerTitleId($customer->getTitleId())
+                ->setFirstname('Jane')
+                ->setLastname('Doe')
+                ->setAddress1('1 Main Street')
+                ->setZipcode('63000')
+                ->setCity('Clermont-Ferrand')
+                ->setCountryId($address->getCountryId()))
+            ->setCustomerId($customer->getId())
+            ->setTypeId($type->getId())
+            ->setStatusId($status->getId())
+            ->setCurrencyId(Currency::getDefaultCurrency()->getId())
+            ->setTotalPrice('250.000000')
+            ->setTotalPriceWithTax('300.000000');
+        $creditNote->save();
+
+        $answer = $this->create($this->fields($customer, $this->product()) + [
+            'credit_note_id' => $creditNote->getId(),
+            'credit_note_status_id' => $status->getId(),
+            'credit_note_type_id' => $type->getId(),
+        ]);
+
+        $refund = CreditNoteQuery::create()->findOneByParentId($creditNote->getId());
+        self::assertInstanceOf(CreditNote::class, $refund, $answer->filter('body')->text());
+        self::assertEqualsWithDelta(58.0, (float) $refund->getTotalPriceWithTax(), 0.01);
+        self::assertSame(
+            'fr_FR' === $customerLocale ? 'Remboursement différence' : 'Refund of the difference',
+            $refund->getCreditNoteDetails()->getFirst()->getTitle(),
+        );
     }
 
     /**

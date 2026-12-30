@@ -947,7 +947,7 @@ class OrderController extends BaseAdminController
                 $invoiceAddress->save();
 
                 $crediNoteDetail = (new CreditNoteDetail())
-                    ->setTitle('Remboursement différence')
+                    ->setTitle($this->getTranslator()->trans('Refund of the difference', [], AdminOrderCreation::DOMAIN_NAME, $order->getLang()->getLocale()))
                     ->setTaxRuleId(null)
                     ->setPriceWithTax(-($order->getTotalAmountWithTax() - $creditNote->getTotalPriceWithTax()))
                     ->setPrice(-($order->getTotalAmountWithTax() - $creditNote->getTotalPriceWithTax()))
